@@ -12,6 +12,10 @@ public class Move : MonoBehaviour
     [Header("Camera")]
     public Transform cameraTransform;
 
+    [Header("Animation")]
+    public Animator animator;
+    public bool Running;
+
     private Rigidbody rb;
     private Vector3 movement;
 
@@ -23,6 +27,12 @@ public class Move : MonoBehaviour
         if (cameraTransform == null && Camera.main != null)
         {
             cameraTransform = Camera.main.transform;
+        }
+
+        // Tự động tìm Animator trên nhân vật hoặc object con
+        if (animator == null)
+        {
+            animator = GetComponentInChildren<Animator>();
         }
     }
 
@@ -68,6 +78,15 @@ public class Move : MonoBehaviour
         else
         {
             movement = new Vector3(input.x, 0, input.y).normalized;
+        }
+
+        // Kiểm tra trạng thái chạy
+        Running = movement.sqrMagnitude > 0.001f;
+
+        // Cập nhật Animator
+        if (animator != null)
+        {
+            animator.SetBool("Running", Running);
         }
     }
 
