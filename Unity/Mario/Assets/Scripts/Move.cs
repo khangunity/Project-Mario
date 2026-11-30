@@ -1,9 +1,10 @@
 
 using UnityEngine;
 using UnityEngine.InputSystem;
+using Unity.Netcode;
 
 [RequireComponent(typeof(Rigidbody))]
-public class Move : MonoBehaviour
+public class Move : NetworkBehaviour
 {
     [Header("Movement")]
     public float moveSpeed = 5f;
@@ -19,28 +20,42 @@ public class Move : MonoBehaviour
     private Rigidbody rb;
     private Vector3 movement;
 
-    void Start()
+    public override void OnNetworkSpawn()
     {
         rb = GetComponent<Rigidbody>();
 
-        // Tự động lấy Main Camera nếu chưa gán
-        if (cameraTransform == null && Camera.main != null)
-        {
-            cameraTransform = Camera.main.transform;
-        }
+        // Chỉ Mario của chủ sở hữu mới điều khiển Rigidbody
+        rb.isKinematic = !IsOwner;
 
-        // Tự động tìm Animator trên nhân vật hoặc object con
         if (animator == null)
         {
             animator = GetComponentInChildren<Animator>();
         }
+
+        if (IsOwner)
+        {
+            if (cameraTransform == null && Camera.main != null)
+            {
+                cameraTransform = Camera.main.transform;
+            }
+        }
+
+        Running = false;
+
+        Debug.Log(
+            "Mario Spawned | Owner ID: " + OwnerClientId +
+            " | IsOwner: " + IsOwner
+        );
     }
 
     void Update()
     {
+        // Không cho người chơi điều khiển Mario của người khác
+        if (!IsSpawned || !IsOwner)
+            return;
+
         Vector2 input = Vector2.zero;
 
-        // Đọc bàn phím bằng Input System mới
         if (Keyboard.current != null)
         {
             if (Keyboard.current.wKey.isPressed ||
@@ -62,7 +77,6 @@ public class Move : MonoBehaviour
 
         input = Vector2.ClampMagnitude(input, 1f);
 
-        // Di chuyển theo hướng camera
         if (cameraTransform != null)
         {
             Vector3 forward = Vector3.ProjectOnPlane(
@@ -73,17 +87,18 @@ public class Move : MonoBehaviour
                 cameraTransform.right, Vector3.up
             ).normalized;
 
-            movement = (forward * input.y + right * input.x).normalized;
+            movement =
+                (forward * input.y + right * input.x).normalized;
         }
         else
         {
-            movement = new Vector3(input.x, 0, input.y).normalized;
+            movement =
+                new Vector3(input.x, 0, input.y).normalized;
         }
 
-        // Kiểm tra trạng thái chạy
+        // Chỉ cập nhật Animation của Mario mình sở hữu
         Running = movement.sqrMagnitude > 0.001f;
 
-        // Cập nhật Animator
         if (animator != null)
         {
             animator.SetBool("Running", Running);
@@ -92,15 +107,18 @@ public class Move : MonoBehaviour
 
     void FixedUpdate()
     {
-        // Di chuyển bằng Rigidbody
+        if (!IsSpawned || !IsOwner || rb == null)
+            return;
+
         rb.MovePosition(
-            rb.position + movement * moveSpeed * Time.fixedDeltaTime
+            rb.position +
+            movement * moveSpeed * Time.fixedDeltaTime
         );
 
-        // Xoay nhân vật theo hướng di chuyển
         if (movement.sqrMagnitude > 0.001f)
         {
-            Quaternion targetRotation = Quaternion.LookRotation(movement);
+            Quaternion targetRotation =
+                Quaternion.LookRotation(movement);
 
             rb.MoveRotation(
                 Quaternion.Slerp(

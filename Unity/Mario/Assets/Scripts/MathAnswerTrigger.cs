@@ -17,18 +17,26 @@ public class MathAnswerTrigger : MonoBehaviour
         if (traffic == null)
             return;
 
-        // Tìm script Move trên Player hoặc các object con
+        // Tìm Move của Mario đi vào Trigger
         Move player = other.GetComponentInParent<Move>();
 
         if (player == null)
-        {
-            player = other.transform.root.GetComponentInChildren<Move>();
-        }
-
-        // Không phải người chơi thì bỏ qua
-        if (player == null)
             return;
 
+        // Phải là Network Player đã được Spawn
+        if (!player.IsSpawned)
+            return;
+
+        // Chỉ tính điểm cho Mario thuộc Client hiện tại
+        if (!player.IsOwner)
+            return;
+
+        // Xác nhận đáp án
         traffic.SelectAnswer(answerIndex);
+
+        Debug.Log(
+            "Client " + player.OwnerClientId +
+            " da chon dap an: " + answerIndex
+        );
     }
 }

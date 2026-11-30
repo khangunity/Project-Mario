@@ -20,30 +20,37 @@ public class MathTraffic : MonoBehaviour
 
     private MathQuestionData currentQuestion;
     private ScoreManager scoreManager;
+    private MathTrafficSpawner trafficSpawner;
 
     private bool hasAnswered = false;
 
     public void Initialize(
         MathQuestionData question,
-        ScoreManager manager)
+        ScoreManager manager,
+        MathTrafficSpawner spawner)
     {
         currentQuestion = question;
         scoreManager = manager;
+        trafficSpawner = spawner;
 
         hasAnswered = false;
 
+        // Hiển thị câu hỏi
         if (questionText != null)
             questionText.text = question.question;
 
+        // Hiển thị đáp án
         if (leftAnswerText != null)
             leftAnswerText.text = "A: " + question.leftAnswer;
 
         if (rightAnswerText != null)
             rightAnswerText.text = "B: " + question.rightAnswer;
 
+        // Đặt đèn và Trigger về màu vàng
         if (shaderController != null)
             shaderController.SetWaiting();
 
+        // Gán hai Trigger
         if (leftTrigger != null)
             leftTrigger.Configure(this, 0);
 
@@ -61,7 +68,7 @@ public class MathTraffic : MonoBehaviour
         bool isCorrect =
             answerIndex == currentQuestion.correctIndex;
 
-        // Cập nhật màu đèn và Trigger
+        // Cập nhật màu đèn
         if (shaderController != null)
         {
             shaderController.SetAnswered(
@@ -69,7 +76,7 @@ public class MathTraffic : MonoBehaviour
             );
         }
 
-        // Gửi kết quả về hệ thống tính điểm
+        // Tính điểm
         if (scoreManager != null)
         {
             scoreManager.RegisterAnswer(isCorrect);
@@ -82,6 +89,12 @@ public class MathTraffic : MonoBehaviour
         else
         {
             Debug.Log("MARIO TRA LOI SAI!");
+        }
+
+        // Báo cho Spawner tạo Traffic tiếp theo
+        if (trafficSpawner != null)
+        {
+            trafficSpawner.OnTrafficAnswered(this);
         }
     }
 }
