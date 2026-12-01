@@ -2,6 +2,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Unity.Netcode;
+using UnityEngine.VFX;
 
 [RequireComponent(typeof(Rigidbody))]
 public class Move : NetworkBehaviour
@@ -17,11 +18,21 @@ public class Move : NetworkBehaviour
     public Animator animator;
     public bool Running;
 
+    [Header("VFX Smoke")]
+    public VisualEffect smokeVFX;
+
     private Rigidbody rb;
     private Vector3 movement;
 
+    // Lưu trạng thái chạy trước đó để tránh gửi Event liên tục
+    private bool previousRunning = false;
+
+    private StunController stunController;
+
     public override void OnNetworkSpawn()
     {
+        stunController = GetComponent<StunController>();
+
         rb = GetComponent<Rigidbody>();
 
         // Chỉ Mario của chủ sở hữu mới điều khiển Rigidbody
@@ -32,15 +43,43 @@ public class Move : NetworkBehaviour
             animator = GetComponentInChildren<Animator>();
         }
 
+        // Tự tìm VFX nếu chưa được gán trong Inspector
+        if (smokeVFX == null)
+        {
+            smokeVFX = GetComponentInChildren<VisualEffect>();
+        }
+
         if (IsOwner)
         {
             if (cameraTransform == null && Camera.main != null)
             {
                 cameraTransform = Camera.main.transform;
             }
+
+            // Ban đầu không sinh khói
+            if (smokeVFX != null)
+            {
+                smokeVFX.SendEvent("StopSmoke");
+            }
+        }
+
+        // Nếu đang bị Stun thì không cho di chuyển
+        if (stunController != null && stunController.IsStunned)
+        {
+            movement = Vector3.zero;
+            Running = false;
+
+            if (animator != null)
+            {
+                animator.SetBool("Running", false);
+            }
+
+            return;
         }
 
         Running = false;
+        previousRunning = false;
+        movement = Vector3.zero;
 
         Debug.Log(
             "Mario Spawned | Owner ID: " + OwnerClientId +
@@ -96,12 +135,33 @@ public class Move : NetworkBehaviour
                 new Vector3(input.x, 0, input.y).normalized;
         }
 
-        // Chỉ cập nhật Animation của Mario mình sở hữu
+        // Cập nhật trạng thái chạy
         Running = movement.sqrMagnitude > 0.001f;
 
+        // Cập nhật Animation
         if (animator != null)
         {
             animator.SetBool("Running", Running);
+        }
+
+        // Điều khiển VFX Smoke khi trạng thái chạy thay đổi
+        if (Running != previousRunning)
+        {
+            if (smokeVFX != null)
+            {
+                if (Running)
+                {
+                    // Bắt đầu chạy: bắt đầu sinh khói
+                    smokeVFX.SendEvent("StartSmoke");
+                }
+                else
+                {
+                    // Dừng chạy: ngừng sinh khói
+                    smokeVFX.SendEvent("StopSmoke");
+                }
+            }
+
+            previousRunning = Running;
         }
     }
 
