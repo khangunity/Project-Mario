@@ -1,56 +1,64 @@
 
 using System.Collections;
 using UnityEngine;
+
 using Unity.Netcode;
+using Unity.Netcode.Components;
 
 public class StunController : NetworkBehaviour
 {
     [Header("Stun Animation")]
-    public Animator animator;
+    public NetworkAnimator networkAnimator;
+
     public string stunTrigger = "Stun";
 
     [Header("Stun Settings")]
     public float stunDuration = 0.9f;
 
     private bool isStunned;
+
     private Coroutine stunCoroutine;
 
     public bool IsStunned => isStunned;
 
     public override void OnNetworkSpawn()
     {
-        if (animator == null)
+        if (networkAnimator == null)
         {
-            animator = GetComponentInChildren<Animator>(true);
+            networkAnimator = GetComponent<NetworkAnimator>();
         }
+
+        isStunned = false;
     }
 
-    // Chỉ Server được gọi hàm này
+    // Chỉ Server được áp dụng Stun
     public void ApplyStunFromServer()
     {
         if (!IsServer)
             return;
 
-        PlayStunRpc();
-    }
-
-    // Server gửi sự kiện đến tất cả client
-    [Rpc(SendTo.Everyone,
-        InvokePermission = RpcInvokePermission.Server)]
-    private void PlayStunRpc()
-    {
-        bool firstHit = !isStunned;
-
-        isStunned = true;
-
-        // Chỉ kích hoạt animation ở lần trúng đầu tiên
-        if (firstHit && animator != null)
+        // Server kích hoạt animation Stun
+        if (networkAnimator != null)
         {
-            animator.ResetTrigger(stunTrigger);
-            animator.SetTrigger(stunTrigger);
+            networkAnimator.SetTrigger(stunTrigger);
+        }
+        else
+        {
+            Debug.LogWarning(
+                "Không tìm thấy NetworkAnimator!"
+            );
         }
 
-        // Nếu bị trúng tiếp, gia hạn thời gian Stun
+        // Đồng bộ trạng thái Stun đến tất cả Client
+        SetStunnedClientRpc();
+    }
+
+    [ClientRpc]
+    private void SetStunnedClientRpc()
+    {
+        isStunned = true;
+
+        // Gia hạn thời gian nếu bị Stun thêm lần nữa
         if (stunCoroutine != null)
         {
             StopCoroutine(stunCoroutine);
@@ -64,6 +72,7 @@ public class StunController : NetworkBehaviour
         yield return new WaitForSeconds(stunDuration);
 
         isStunned = false;
+
         stunCoroutine = null;
     }
 }

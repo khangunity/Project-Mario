@@ -1,8 +1,11 @@
 
 using System.Collections;
 using System.Collections.Generic;
+
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.VFX;
+
 using Unity.Netcode;
 using Unity.Netcode.Components;
 
@@ -11,6 +14,10 @@ public class AttackController : NetworkBehaviour
     [Header("Attack Animation")]
     public NetworkAnimator networkAnimator;
     public string attackTrigger = "Attack";
+
+    [Header("Attack VFX")]
+    public VisualEffect attackVFX;
+    public string attackVFXEvent = "Slash";
 
     [Header("Attack Hit Detection")]
     public Transform attackPoint;
@@ -32,25 +39,32 @@ public class AttackController : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
+        // Tìm NetworkAnimator
         if (networkAnimator == null)
         {
             networkAnimator = GetComponent<NetworkAnimator>();
         }
 
+        // Tìm StunController
         stunController = GetComponent<StunController>();
 
-        if (networkAnimator == null)
-        {
-            Debug.LogError("Không tìm thấy NetworkAnimator!");
-        }
+        Debug.Log(
+            "AttackController Spawned | Owner: " + OwnerClientId
+        );
     }
 
     void Update()
     {
+        // Chỉ người sở hữu Mario mới được điều khiển
         if (!IsSpawned || !IsOwner)
             return;
 
         if (Keyboard.current == null)
+            return;
+
+        // Không cho Attack khi đang bị Stun
+        if (stunController != null &&
+            stunController.IsStunned)
             return;
 
         // Nhấn J để Attack
@@ -65,29 +79,69 @@ public class AttackController : NetworkBehaviour
         if (!IsSpawned || !IsOwner)
             return;
 
-        // Không cho đánh khi đang bị Stun
+        if (networkAnimator == null)
+            return;
+
+        // Kiểm tra Stun
         if (stunController != null &&
             stunController.IsStunned)
             return;
 
+        // Kiểm tra cooldown
         if (Time.time < nextAttackTime)
             return;
 
         nextAttackTime = Time.time + attackCooldown;
 
-        // Chạy animation Attack và đồng bộ qua NetworkAnimator
-        if (networkAnimator != null)
-        {
-            networkAnimator.SetTrigger(attackTrigger);
-        }
+        // Chạy animation Attack và đồng bộ
+        networkAnimator.SetTrigger(attackTrigger);
 
-        // Bắt đầu kiểm tra vùng đánh
+        // Yêu cầu Server phát VFX trên tất cả Client
+        RequestAttackVFXServerRpc();
+
+        // Bắt đầu kiểm tra va chạm
         StartCoroutine(CheckHitWindow());
     }
 
+    // =====================================
+    // ATTACK VFX
+    // =====================================
+
+    [ServerRpc]
+    private void RequestAttackVFXServerRpc(
+        ServerRpcParams rpcParams = default)
+    {
+        // Kiểm tra người gửi có phải chủ sở hữu Mario không
+        if (rpcParams.Receive.SenderClientId != OwnerClientId)
+            return;
+
+        // Gửi VFX đến tất cả Client
+        PlayAttackVFXClientRpc();
+    }
+
+    [ClientRpc]
+    private void PlayAttackVFXClientRpc()
+    {
+        if (attackVFX == null)
+        {
+            Debug.LogWarning(
+                "Chưa gán Attack VFX trên Client!"
+            );
+
+            return;
+        }
+
+        // Phát VFX Graph
+        attackVFX.SendEvent(attackVFXEvent);
+    }
+
+    // =====================================
+    // HIT DETECTION
+    // =====================================
+
     IEnumerator CheckHitWindow()
     {
-        // Đợi đến thời điểm nắm đấm bắt đầu chạm đối thủ
+        // Đợi animation đến thời điểm ra đòn
         yield return new WaitForSeconds(hitDelay);
 
         HashSet<ulong> alreadyHit = new HashSet<ulong>();
@@ -121,24 +175,25 @@ public class AttackController : NetworkBehaviour
                 NetworkObject target =
                     hit.GetComponentInParent<NetworkObject>();
 
-                // Bỏ qua collider không thuộc NetworkObject
+                // Không có NetworkObject
                 if (target == null)
                     continue;
 
-                // Không tự đánh chính mình
+                // Không tự đánh mình
                 if (target == NetworkObject)
                     continue;
 
                 if (!target.IsSpawned)
                     continue;
 
-                // Một đối thủ chỉ bị tính trúng một lần mỗi đòn
-                if (alreadyHit.Add(target.NetworkObjectId))
-                {
-                    ReportHitRpc(
-                        new NetworkObjectReference(target)
-                    );
-                }
+                // Mỗi đối thủ chỉ bị tính trúng một lần
+                if (!alreadyHit.Add(target.NetworkObjectId))
+                    continue;
+
+                // Gửi mục tiêu cho Server xác nhận
+                ReportHitServerRpc(
+                    new NetworkObjectReference(target)
+                );
             }
 
             yield return new WaitForFixedUpdate();
@@ -147,27 +202,30 @@ public class AttackController : NetworkBehaviour
         }
     }
 
-    // Gửi thông tin mục tiêu đến Server
-    [Rpc(SendTo.Server,
-        InvokePermission = RpcInvokePermission.Owner)]
-    private void ReportHitRpc(
+    // =====================================
+    // SERVER CONFIRM HIT
+    // =====================================
+
+    [ServerRpc]
+    private void ReportHitServerRpc(
         NetworkObjectReference targetReference,
-        RpcParams rpcParams = default)
+        ServerRpcParams rpcParams = default)
     {
         if (!IsServer)
             return;
 
-        // Kiểm tra người gửi có đúng chủ sở hữu nhân vật không
+        // Kiểm tra người gửi
         if (rpcParams.Receive.SenderClientId != OwnerClientId)
             return;
 
+        // Lấy NetworkObject của mục tiêu
         if (!targetReference.TryGet(out NetworkObject target))
             return;
 
         if (target == NetworkObject || !target.IsSpawned)
             return;
 
-        // Server xác nhận khoảng cách giữa hai nhân vật
+        // Server kiểm tra khoảng cách
         float distance = Vector3.Distance(
             transform.position,
             target.transform.position
@@ -176,18 +234,27 @@ public class AttackController : NetworkBehaviour
         if (distance > maxServerHitDistance)
             return;
 
-        // Tìm StunController của người bị đánh
+        // Tìm StunController của mục tiêu
         StunController targetStun =
             target.GetComponent<StunController>();
 
         if (targetStun == null)
+        {
+            targetStun =
+                target.GetComponentInChildren<StunController>();
+        }
+
+        if (targetStun == null)
             return;
 
-        // Xác nhận bị trúng đòn
+        // Server xác nhận bị trúng đòn
         targetStun.ApplyStunFromServer();
     }
 
-    // Hiển thị vùng đánh trong Scene để dễ chỉnh
+    // =====================================
+    // DEBUG ATTACK RANGE
+    // =====================================
+
     void OnDrawGizmosSelected()
     {
         Vector3 center;
@@ -204,6 +271,10 @@ public class AttackController : NetworkBehaviour
         }
 
         Gizmos.color = Color.red;
-        Gizmos.DrawWireSphere(center, attackRadius);
+
+        Gizmos.DrawWireSphere(
+            center,
+            attackRadius
+        );
     }
 }
