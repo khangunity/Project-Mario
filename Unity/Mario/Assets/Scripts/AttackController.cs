@@ -48,9 +48,6 @@ public class AttackController : NetworkBehaviour
         // Tìm StunController
         stunController = GetComponent<StunController>();
 
-        Debug.Log(
-            "AttackController Spawned | Owner: " + OwnerClientId
-        );
     }
 
     void Update()

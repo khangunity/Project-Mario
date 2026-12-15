@@ -190,7 +190,6 @@ public class NetworkUIController : MonoBehaviour
         if (statusText != null)
             statusText.text = message;
 
-        Debug.Log("[NETWORK] " + message);
     }
 
     private void UpdateButtons()
